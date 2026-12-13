@@ -22,6 +22,7 @@ pub struct CleanableArtifact {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectItem {
+    pub workspace_members: Vec<String>,
     pub path: String,
     pub ecosystems: Vec<String>,
     pub last_source_edit: Option<DateTime<Utc>>,
@@ -32,6 +33,8 @@ pub struct ProjectItem {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanReport {
+    pub duration_ms: f64,
+    pub files_per_second: f64,
     pub schema_version: u8,
     pub scan_id: String,
     pub status: &'static str,

@@ -229,6 +229,7 @@ dependencies = [
  "chrono",
  "rayon",
  "serde",
+ "serde_json",
  "tempfile",
  "toml",
  "uuid",

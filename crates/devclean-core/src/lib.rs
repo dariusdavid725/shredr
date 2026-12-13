@@ -1,3 +1,4 @@
+mod evidence;
 mod models;
 mod rules;
 use chrono::Utc;
@@ -30,18 +31,21 @@ struct Scanner<'a> {
     device: u64,
 }
 struct Context<'a> {
+    workspace: Option<evidence::Workspace>,
     root: &'a Path,
     stacks: Vec<&'a Ecosystem>,
     names: HashSet<String>,
 }
 #[derive(Default)]
 struct Stats {
+    members: Vec<String>,
     bytes: u64,
     edit: Option<std::time::SystemTime>,
     artifacts: Vec<CleanableArtifact>,
     incomplete: bool,
     repository: bool,
     has_source: bool,
+    unexpected_cargo_source: bool,
     only_bytecode: bool,
 }
 fn link(m: &fs::Metadata) -> bool {
@@ -87,6 +91,29 @@ fn artifact(ctx: &Context<'_>, rel: &str, stack: &Ecosystem, s: Stats) -> Cleana
     let mut restore = stack.restore.clone();
     let mut risk = Risk::Caution;
     let mut reason = "Regeneration not verified";
+    if stack.id == "nodejs" && matches!(rel, ".next" | ".nuxt") {
+        let manager = if ctx.names.contains("pnpm-lock.yaml") {
+            "pnpm"
+        } else if ctx.names.contains("yarn.lock") {
+            "yarn"
+        } else {
+            "npm"
+        };
+        restore = if evidence::build_script(ctx.root) {
+            format!("{manager} run build")
+        } else {
+            "Review framework build instructions".into()
+        };
+    }
+    if stack.id == "rust" && rel == "target" {
+        if s.unexpected_cargo_source {
+            risk = Risk::Blocked;
+            reason = "Source files detected in Cargo output";
+        } else if evidence::cargo_output(ctx.root) {
+            risk = Risk::Safe;
+            reason = "Cargo cache signature and build layout verified";
+        }
+    }
     if stack.id == "nodejs" && rel == "node_modules" {
         for (lock, command) in [
             ("pnpm-lock.yaml", "pnpm install"),
@@ -96,6 +123,10 @@ fn artifact(ctx: &Context<'_>, rel: &str, stack: &Ecosystem, s: Stats) -> Cleana
             if ctx.names.contains(lock) {
                 restore = command.into();
                 reason = "Lockfile present, dependency integrity unverified";
+                if lock == "package-lock.json" && evidence::npm_matches(ctx.root) {
+                    risk = Risk::Safe;
+                    reason = "Manifest and installed npm lock entries agree";
+                }
                 break;
             }
         }
@@ -135,7 +166,7 @@ impl Scanner<'_> {
         self.warnings
             .lock()
             .unwrap()
-            .push(format!("{}: {e}", p.display()))
+            .push(format!("{}: {e}", display_path(p)))
     }
     fn walk(&self, p: &Path, parent: Option<&Context<'_>>, measuring: bool, depth: usize) -> Stats {
         let mut s = Stats {
@@ -219,11 +250,13 @@ impl Scanner<'_> {
                 s.bytes += m.len();
                 let ext = path.extension().and_then(|v| v.to_str()).unwrap_or("");
                 if measuring {
-                    s.has_source |= self
+                    let source = self
                         .rules
                         .sources
                         .iter()
                         .any(|x| x.eq_ignore_ascii_case(ext));
+                    s.has_source |= source;
+                    s.unexpected_cargo_source |= source && !evidence::generated_rust(&path);
                     s.only_bytecode &= ext == "pyc";
                     continue;
                 }
@@ -253,7 +286,12 @@ impl Scanner<'_> {
                 .iter()
                 .filter(|e| e.detected(&names))
                 .collect();
-            (!stacks.is_empty()).then_some(Context {
+            (!stacks.is_empty()).then(|| Context {
+                workspace: if names.contains("Cargo.toml") {
+                    evidence::workspace(p)
+                } else {
+                    None
+                },
                 root: p,
                 stacks,
                 names,
@@ -293,9 +331,31 @@ impl Scanner<'_> {
             s.incomplete |= child.incomplete;
             s.repository |= child.repository;
             s.has_source |= child.has_source;
-            s.artifacts.extend(child.artifacts)
+            s.unexpected_cargo_source |= child.unexpected_cargo_source;
+            s.artifacts.extend(child.artifacts);
+            s.members.extend(child.members);
         }
         if let Some(c) = local {
+            if let Some(owner) = parent
+                && let Some(ws) = &owner.workspace
+                && c.workspace.is_none()
+                && !s.repository
+                && c.stacks.iter().any(|e| e.id == "rust")
+            {
+                let rel = p
+                    .strip_prefix(owner.root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if ws.includes(&rel) {
+                    for a in &mut s.artifacts {
+                        a.relative_path = format!("{rel}/{}", a.relative_path)
+                    }
+                    s.members.push(rel);
+                    return s;
+                }
+            }
+            s.members.sort();
             let edit = s.edit.map(chrono::DateTime::<Utc>::from);
             let days = edit.map(|t| (Utc::now() - t).num_days().max(0));
             let staleness = match days {
@@ -314,7 +374,8 @@ impl Scanner<'_> {
             s.artifacts
                 .sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
             self.projects.lock().unwrap().push(ProjectItem {
-                path: p.to_string_lossy().into_owned(),
+                workspace_members: s.members,
+                path: display_path(p),
                 ecosystems: c.stacks.iter().map(|e| e.id.clone()).collect(),
                 last_source_edit: edit,
                 days_inactive: days,
@@ -327,7 +388,22 @@ impl Scanner<'_> {
     }
 }
 
+fn display_path(p: &Path) -> String {
+    let text = p.to_string_lossy();
+    #[cfg(windows)]
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        if let Some(share) = rest.strip_prefix(r"UNC\") {
+            return format!(r"\\{share}");
+        }
+        if rest.as_bytes().get(1) == Some(&b':') {
+            return rest.into();
+        }
+    }
+    text.into_owned()
+}
+
 pub fn scan(root: &Path, opts: ScanOptions<'_>) -> io::Result<ScanReport> {
+    let start = std::time::Instant::now();
     let m = fs::symlink_metadata(root)?;
     let path = fs::canonicalize(root)?;
     if link(&m) || !m.is_dir() || protected(&path) {
@@ -370,7 +446,10 @@ pub fn scan(root: &Path, opts: ScanOptions<'_>) -> io::Result<ScanReport> {
             .map(|a| a.logical_bytes)
             .sum()
     };
+    let seconds = start.elapsed().as_secs_f64().max(1e-9);
     Ok(ScanReport {
+        duration_ms: seconds * 1000.,
+        files_per_second: scanner.files.load(Relaxed) as f64 / seconds,
         schema_version: 1,
         scan_id: uuid::Uuid::new_v4().to_string(),
         status,

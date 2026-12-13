@@ -27,6 +27,20 @@ enum Cli {
         format: Format,
     },
 }
+fn size(bytes: u64) -> String {
+    let mut value = bytes as f64;
+    for unit in ["B", "KB", "MB", "GB", "TB", "PB", "EB"] {
+        if value < 1000. {
+            return if unit == "B" {
+                format!("{bytes} B")
+            } else {
+                format!("{value:.2} {unit}")
+            };
+        }
+        value /= 1000.;
+    }
+    unreachable!()
+}
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let Cli::Scan {
         root,
@@ -65,10 +79,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .map(|t| t.to_rfc3339())
                         .unwrap_or_else(|| "unknown".into())
                 );
+                for member in &p.workspace_members {
+                    println!("  member: {member}")
+                }
                 for a in &p.artifacts {
                     println!(
-                        "  {} | {} bytes | {:?}: {} | {}",
-                        a.relative_path, a.logical_bytes, a.risk, a.reason, a.restore
+                        "  {} | {} | {:?}: {} | {}",
+                        a.relative_path,
+                        size(a.logical_bytes),
+                        a.risk,
+                        a.reason,
+                        a.restore
                     )
                 }
             }
@@ -76,13 +97,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 eprintln!("Warning: {w}")
             }
             println!(
-                "{} | {} projects ({} stale) | {} files | logical bytes: {} safe, {} caution",
+                "{} | {} projects ({} stale) | {} files | {} directories | {:.1} ms | {:.0} files/s\nLogical size: {} safe, {} caution, {} blocked",
                 report.status,
                 report.projects.len(),
                 report.stale_projects,
                 report.files_scanned,
-                report.safe_bytes,
-                report.caution_bytes
+                report.directories_scanned,
+                report.duration_ms,
+                report.files_per_second,
+                size(report.safe_bytes),
+                size(report.caution_bytes),
+                size(
+                    report
+                        .projects
+                        .iter()
+                        .flat_map(|p| &p.artifacts)
+                        .filter(|a| a.risk == devclean_core::Risk::Blocked)
+                        .map(|a| a.logical_bytes)
+                        .sum()
+                )
             )
         }
     }
@@ -90,4 +123,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::process::exit(130)
     }
     Ok(())
+}
+
+#[test]
+fn decimal_sizes() {
+    assert_eq!(size(999), "999 B");
+    assert_eq!(size(1000), "1.00 KB");
+    assert_eq!(size(448451605), "448.45 MB");
+    assert_eq!(size(1234567890), "1.23 GB");
 }

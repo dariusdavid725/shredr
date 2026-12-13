@@ -25,6 +25,79 @@ fn run(root: &tempfile::TempDir, cancel: bool) -> ScanReport {
     .unwrap()
 }
 #[test]
+fn workspace_owns_member_activity_and_artifacts_once() {
+    let root = fixture(&[
+        "crates/a/Cargo.toml",
+        "crates/a/src/view.rs",
+        "crates/a/target/bin",
+        "crates/b/Cargo.toml",
+    ]);
+    fs::write(
+        root.path().join("Cargo.toml"),
+        "[workspace]\nmembers=['crates/*']\nexclude=['crates/b']",
+    )
+    .unwrap();
+    let r = run(&root, false);
+    assert_eq!(r.projects.len(), 2);
+    let p = &r.projects[0];
+    assert_eq!(p.workspace_members, ["crates/a"]);
+    assert_eq!(p.staleness, "active");
+    assert_eq!(p.artifacts[0].relative_path, "crates/a/target");
+    assert_eq!(r.caution_bytes, 3);
+    assert!(r.duration_ms > 0. && r.files_per_second > 0.);
+    assert!(!p.path.starts_with(r"\\?\"));
+}
+#[test]
+fn distinguish_cargo_generated_sources() {
+    let root = fixture(&["target/debug/build/serde/abcde01234567890/out/private.rs"]);
+    for (name, data) in [
+        ("Cargo.toml", "[workspace]"),
+        (
+            "target/CACHEDIR.TAG",
+            "Signature: 8a477f597d28d172789f06886806bc55",
+        ),
+        ("target/.rustc_info.json", r#"{"rustc_fingerprint":1}"#),
+    ] {
+        fs::write(root.path().join(name), data).unwrap();
+    }
+    assert_eq!(run(&root, false).projects[0].artifacts[0].risk, Risk::Safe);
+    fs::write(root.path().join("target/debug/manual.rs"), "source").unwrap();
+    assert_eq!(
+        run(&root, false).projects[0].artifacts[0].risk,
+        Risk::Blocked
+    );
+}
+#[test]
+fn npm_requires_matching_installed_metadata() {
+    let root = fixture(&[".next/BUILD_ID", "node_modules/demo/index.js"]);
+    let manifest = r#"{"name":"app","dependencies":{"demo":"1"},"scripts":{"build":"next build"}}"#;
+    let entry = format!(
+        r#"{{"version":"1","integrity":"sha512-{}"}}"#,
+        "A".repeat(88)
+    );
+    for (name, extra) in [
+        ("package-lock.json", format!(r#""":{manifest},"#)),
+        ("node_modules/.package-lock.json", String::new()),
+    ] {
+        fs::write(
+            root.path().join(name),
+            format!(r#"{{"lockfileVersion":3,"packages":{{{extra}"node_modules/demo":{entry}}}}}"#),
+        )
+        .unwrap();
+    }
+    let path = root.path().join("package.json");
+    fs::write(&path, manifest).unwrap();
+    let r = run(&root, false);
+    assert_eq!(r.projects[0].artifacts[0].restore, "npm run build");
+    assert_eq!(r.projects[0].artifacts[1].risk, Risk::Safe);
+    fs::write(path, manifest.replace('1', "2")).unwrap();
+    assert_eq!(
+        run(&root, false).projects[0].artifacts[1].risk,
+        Risk::Caution
+    );
+}
+
+#[test]
 fn dependencies_do_not_create_projects_or_refresh_activity() {
     let root = fixture(&[
         "package.json",
