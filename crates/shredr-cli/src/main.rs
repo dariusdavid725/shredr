@@ -1,5 +1,5 @@
 use clap::{Parser, ValueEnum};
-use devclean_core::{ScanOptions, scan};
+use shredr_core::{ScanOptions, scan};
 use std::{
     io::IsTerminal,
     path::PathBuf,
@@ -90,7 +90,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         a.risk,
                         a.reason,
                         a.restore
-                    )
+                    );
+                    let d = &a.diagnostics;
+                    for fact in &d.observed {
+                        println!("    Observed: {fact}")
+                    }
+                    for gap in &d.unverified {
+                        println!("    Unverified: {gap}")
+                    }
+                    if d.issue_count > 0 {
+                        println!(
+                            "    {} path findings, examples: {}",
+                            d.issue_count,
+                            d.examples.join(", ")
+                        )
+                    }
                 }
             }
             for w in &report.warnings {
@@ -112,7 +126,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .projects
                         .iter()
                         .flat_map(|p| &p.artifacts)
-                        .filter(|a| a.risk == devclean_core::Risk::Blocked)
+                        .filter(|a| a.risk == shredr_core::Risk::Blocked)
                         .map(|a| a.logical_bytes)
                         .sum()
                 )

@@ -1,3 +1,4 @@
 [workspace]
-members = ["crates/devclean-core", "crates/devclean-cli"]
+members = ["crates/shredr-core", "crates/shredr-cli", "src-tauri"]
+default-members = ["crates/shredr-cli", "crates/shredr-core"]
 resolver = "3"

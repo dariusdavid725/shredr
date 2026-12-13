@@ -21,6 +21,7 @@ restore = "cargo build"
 
 [[ecosystems]]
 id = "nodejs"
+activity_outputs = ["dist"]
 markers = ["package.json"]
 artifacts = ["node_modules",".next",".nuxt"]
 restore = "npm install"

@@ -1,0 +1,19 @@
+# Shredr 0.3.1 | Stabilizare înainte de Smart Cleanup
+
+Review-ul de intrare rămâne în `SHREDR_PLAN_CODEX.txt`. Modificările sunt locale, inclusiv fișiere încă neurmărite de Git.
+
+## Modificări
+
+- P1-01. În `src/scan.ts` și `src/main.tsx`, raportul final are propria rădăcină și propriul prag. Orice diferență blochează selecția, construirea listei de indici, exportul și curățarea. Return to report revine la configurația raportului și păstrează selecția. Compararea căilor este strictă. O ortografie diferită a aceleiași căi poate cere revenire sau rescanare.
+- P1-02. În `crates/shredr-core/src/lib.rs` și `file_info.rs`, Windows citește dimensiunea, volumul, identificatorul, numărul de legături și timpii fișierelor din artefacte. Pe sistemele compatibile folosește GetFileInformationByName, cu fallback la GetFileInformationByHandle. Verificarea finală deschide un handle separat care refuză partajarea cu scriitori. Dacă operația eșuează, directorul se omite. Directoarele cu legături fizice detectate nu intră în cache. O legătură externă creată ulterior sau o scriere încă deschisă poate rămâne temporar invizibilă monitorizării. Dimensiunile reutilizate sunt estimări. Revalidarea nu este atomică. Spațiul fizic rămâne de calculat în 0.4.0.
+- P2-01. În `crates/shredr-core/src/rescan.rs`, cache-ul elimină intrările expirate, semnalate sau neutilizate în scanarea curentă. La capacitate se elimină cea mai puțin recent utilizată. Durata maximă se măsoară de la ultima măsurare, indiferent de reutilizări. În testul cu 128 de căi, mutarea markerului de proiect schimbă setul de artefacte. Windows a refuzat redenumirea părintelui cu monitorizări active în prima variantă de test. Folosiți Full scan după schimbarea rădăcinii sau închideți aplicația pentru a elibera monitorizările înaintea unei astfel de redenumiri.
+- P2-02. Comparația normalizează ordinea ecosistemelor și a membrilor Cargo. Schimbarea pragului contează dacă schimbă categoria de activitate. Un proiect modificat este numărat o singură dată.
+- P3. În `src-tauri/src/main.rs`, primul proiect, loturile complete de 128 și ultimul lot se trimit imediat. Pentru celelalte actualizări se aplică intervalul de 80 ms. Interfața deduplică proiectele, respinge evenimentele vechi și înlocuiește previzualizarea parțială cu raportul sortat. În `src-tauri/src/preview.rs` se verifică anularea și după scrierea temporară.
+
+## Teste și măsurători
+
+Testele sunt în `crates/shredr-core/tests/scanner.rs`, `rescan.rs`, `preview.rs`, `tests/selection.test.mjs` și `tests/desktop.mjs`. Au trecut 28 de teste Rust cu opțiunea --include-ignored, 11 teste frontend, Clippy cu avertismente tratate ca erori, build-ul Vite și testul WebView2 cu proiecte temporare și restaurare din Coș. Verificările Windows includ observații separate pentru scanarea live, scanarea completă și unchanged după scriere prin alias. Lungimile cunoscute au fost 1, 18 și 23 de octeți.
+
+Pe setul stabil de 9.263 de fișiere, comanda `cargo run --release --locked --offline -p shredr-core --example rescan -- <director>` a comparat 30 de perechi de rapoarte după încălzire. În ultima rulare, mediana completă a fost 64,513 ms și p95 77,120 ms. Mediana incrementală a fost 5,617 ms și p95 6,312 ms. S-au reutilizat două directoare pe rundă. Reducerea relativă este de 91,3%. Duratele absolute au crescut față de 13,369 și 2,252 ms în 0.3.0. O variantă intermediară care deschidea câte un handle pentru fiecare fișier la fiecare scanare completă a avut mediana 283,324 ms. Rezultatele se referă doar la motor și la această configurație Windows.
+
+Prima comparație pe workspace după build a fost respinsă din cauza unui raport schimbat. A doua a comparat cu succes 25.694 de fișiere și 4.376 de directoare la nouă runde pe configurație. Mediane în ms pentru auto, 4, 8 și 12 fire au fost 416,97, 363,77, 241,70 și 389,48. Nu s-au măsurat alte volume, sisteme Windows mai vechi sau un milion de fișiere.

@@ -13,6 +13,8 @@ pub struct Rules {
 pub struct Ecosystem {
     pub id: String,
     pub markers: Vec<String>,
+    #[serde(default)]
+    pub activity_outputs: Vec<String>,
     pub artifacts: Vec<String>,
     pub restore: String,
     #[serde(default)]
@@ -43,11 +45,15 @@ pub fn load() -> io::Result<Rules> {
         || rules.ecosystems.iter().any(|e| {
             !ids.insert(&e.id)
                 || e.markers.is_empty()
-                || e.artifacts.iter().chain(&e.markers).any(|p| {
-                    p.contains(['\\', ':'])
-                        || p.matches('*').count() > 1
-                        || p.split('/').any(|s| matches!(s, "" | "." | ".." | "*"))
-                })
+                || e.artifacts
+                    .iter()
+                    .chain(&e.activity_outputs)
+                    .chain(&e.markers)
+                    .any(|p| {
+                        p.contains(['\\', ':'])
+                            || p.matches('*').count() > 1
+                            || p.split('/').any(|s| matches!(s, "" | "." | ".." | "*"))
+                    })
         })
     {
         return Err(io::Error::other("Invalid built-in ecosystem rules"));
