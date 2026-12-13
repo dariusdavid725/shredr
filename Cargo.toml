@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/devclean-core", "crates/devclean-cli"]
+resolver = "3"

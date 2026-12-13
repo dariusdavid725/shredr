@@ -1,0 +1,81 @@
+version = 1
+sources = ["rs","js","jsx","ts","tsx","vue","svelte","mjs","cjs","css","scss","html","py","pyi","ipynb","c","h","cpp","cc","cxx","hpp","ino","s","ld","ioc","java","kt","cs","go","v","vhd","sv","kicad_sch","sh","ps1","bat"]
+
+[[ecosystems]]
+id = "platformio"
+markers = ["platformio.ini"]
+artifacts = [".pio/build",".pio/libdeps"]
+restore = "pio run"
+
+[[ecosystems]]
+id = "stm32"
+markers = ["*.ioc",".cproject"]
+artifacts = ["Debug","Release"]
+restore = "Rebuild in STM32CubeIDE"
+
+[[ecosystems]]
+id = "rust"
+markers = ["Cargo.toml"]
+artifacts = ["target"]
+restore = "cargo build"
+
+[[ecosystems]]
+id = "nodejs"
+markers = ["package.json"]
+artifacts = ["node_modules",".next",".nuxt"]
+restore = "npm install"
+
+[[ecosystems]]
+id = "python"
+markers = ["requirements.txt","pyproject.toml","setup.py","Pipfile"]
+artifacts = [".venv","venv",".pytest_cache","__pycache__"]
+restore = "Recreate Python environment"
+
+[[ecosystems]]
+id = "cmake"
+markers = ["CMakeLists.txt"]
+artifacts = ["build","cmake-build-*"]
+restore = "cmake -S . -B build && cmake --build build"
+
+[[ecosystems]]
+id = "maven"
+markers = ["pom.xml"]
+artifacts = ["target"]
+restore = "mvn package"
+
+[[ecosystems]]
+id = "gradle"
+markers = ["build.gradle","build.gradle.kts"]
+artifacts = ["build",".gradle"]
+restore = "gradlew build"
+
+[[ecosystems]]
+id = "dotnet"
+markers = ["*.csproj","*.sln"]
+artifacts = ["bin","obj"]
+restore = "dotnet build"
+
+[[ecosystems]]
+id = "unity"
+all = true
+markers = ["Assets","ProjectSettings"]
+artifacts = ["Library","Temp","obj"]
+restore = "Reopen in Unity"
+
+[[ecosystems]]
+id = "go"
+markers = ["go.mod"]
+artifacts = []
+restore = "go build"
+
+[[ecosystems]]
+id = "docker"
+markers = ["Dockerfile","compose.yaml","docker-compose.yml"]
+artifacts = []
+restore = "docker compose build"
+
+[[ecosystems]]
+id = "git"
+markers = [".git"]
+artifacts = []
+restore = "Review project documentation"
