@@ -1,13 +1,56 @@
 # Shredr
 Shredr finds inactive projects and helps developers review and recycle build artifacts.
 
+## Benchmarks
+
+On a Windows 11 SSD, **Shredr had the lowest median scan time** in both tests. Kondo used the least memory and had the lowest p95 on the larger workload. All three tools found every expected artifact directory in every run.
+
+### CLI speed and memory
+
+Each run starts a new process, finds the target directories and reports their sizes. Times include process startup, scanning and output, including Node.js startup for npkill. Each row summarizes 30 runs after a separate first run. Lower is better for time and memory.
+
+| Workload | Tool | Targets found | Median | p95 | Peak memory |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 8 Node.js projects | **Shredr 0.3.1** | 8/8 | **14.0 ms** | **27.4 ms** | 8.0 MiB |
+| | [Kondo 0.9.0](https://github.com/tbillington/kondo) | 8/8 | 25.4 ms | 47.4 ms | **6.8 MiB** |
+| | [npkill 1.0.0](https://github.com/voidcosmos/npkill) | 8/8 | 439.8 ms | 602.0 ms | 242.0 MiB |
+| 12 Node.js + 12 Rust projects | **Shredr 0.3.1** | 24/24 | **115.7 ms** | 226.7 ms | 9.0 MiB |
+| | Kondo 0.9.0 | 24/24 | 149.3 ms | **187.2 ms** | **6.8 MiB** |
+| | npkill 1.0.0 | 24/24 | 581.4 ms | 777.9 ms | 287.4 MiB |
+
+The fixtures contain 400 and 9,600 artifact files respectively. Peak memory is the largest child-process working set observed across measured runs. These are synthetic, read-only tests on one machine. Different size definitions, validation rules and output formats affect the results. Detection here measures matching paths only. It says nothing about whether a folder is safe to remove.
+
+[Methodology and first-run results](docs/benchmarks.md) · [Raw samples](docs/cli-windows.csv) · [Reproduction script](scripts/compare-tools.py)
+
+### Shredr rescan performance
+
+On a separate, unchanged tree of 9,263 files, Shredr 0.3.1 reduced median engine time by **91.3%** when both monitored artifact folders could be reused. This test runs inside one process and excludes startup, report persistence and desktop rendering.
+
+| Shredr engine | Full scan median | Rescan median | Full scan p95 | Rescan p95 |
+| --- | ---: | ---: | ---: | ---: |
+| [0.3.0](docs/review-0.3.0.md) | 13.37 ms | 2.25 ms | 16.24 ms | 4.38 ms |
+| [0.3.1](docs/review-0.3.1.md) | 64.51 ms | 5.62 ms | 77.12 ms | 6.31 ms |
+
+Both operations took longer in 0.3.1. The release added Windows file identity and size checks after tests exposed stale sizes when files were edited through hard links. The percentage compares two scan modes within 0.3.1.
+
+## Which tool fits your workflow?
+
+| Tool | Example workflow | What to look for |
+| --- | --- | --- |
+| Shredr | Review inactive projects before recycling build outputs | Source activity, risk explanations, restore commands and a JSON plan |
+| [Kondo](https://github.com/tbillington/kondo) | Find older projects from a terminal | Project detection and an age cutoff such as `--older 3M` |
+| [npkill](https://github.com/voidcosmos/npkill) | Select several dependency or cache folders interactively | Built-in and custom profiles, explicit target names and multi-select |
+| [WizTree](https://diskanalyzer.com/) | Identify large files anywhere on a Windows drive | A visual treemap and direct NTFS Master File Table scanning |
+
+WizTree is included for workflow context only. A volume inventory answers a different question from locating project artifacts, so it has no timing row above.
+
 ## Shredr 0.3.1
 
 Editing the folder or inactivity threshold makes the last report read-only. Choose **Return to report** to restore its folder, threshold and selection, or complete a scan with the new settings. A cancelled or failed scan keeps the previous selection. A project counts as changed once when its files, artifacts, ecosystem membership, workspace membership or activity category change. Changing the threshold alone only affects the count when it reclassifies a project.
 
 Windows queries current artifact file sizes and identities. Known hard-linked trees bypass reuse. Reused, partial and saved sizes are estimates. Use **Full scan** to refresh measurements. Cleanup checks each file through a fresh handle and skips folders it cannot verify. Space still referenced by another link cannot be reclaimed by removing one path.
 
-See [0.3.1 review notes](docs/review-0.3.1.md) for measurements and limitations. The latest incoming review is maintained separately in `SHREDR_PLAN_CODEX.txt`.
+See [0.3.1 review notes](docs/review-0.3.1.md) for measurements and limitations.
 
 ## Shredr 0.3.0
 
